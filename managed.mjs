@@ -113,10 +113,11 @@ export function findLaunch(options = {}) {
     }
   }
 
-  // 插件 bin/ 自带（如果用户自己打包放进来）
+  // 插件 bin/ 自带（Actions 的 sync-binary 会把上游 exe 提交到这里）
+  const binDir = str(options.binDir) || path.join(HERE, "bin");
   const names = process.platform === "win32" ? ["miraihub.exe", "MiraiHub.exe"] : ["miraihub", "MiraiHub"];
   for (const name of names) {
-    const p = path.join(HERE, "bin", name);
+    const p = path.join(binDir, name);
     tried.push(p);
     try {
       if (fs.statSync(p).isFile()) return { ...fromPathLike(p), tried };

@@ -1,7 +1,7 @@
 // 托管启动测试：真的 spawn 一个假 MiraiHub（Node 脚本），验证 找→起→探活→关闭。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,9 +17,22 @@ test("findLaunch: 显式 binaryPath（node 脚本）优先", () => {
 });
 
 test("findLaunch: 找不到时给出可执行提示", () => {
-  const f = findLaunch({ binaryPath: "", repoPath: "", pythonPath: "" });
+  // binDir 指到空目录：仓库里现在带着 Actions 同步来的 bin/miraihub.exe，
+  // 不注入就会命中它，这条用例就变成「永远找不到」的反证了。
+  const empty = mkdtempSync(join(tmpdir(), "miraihub-nobin-"));
+  const f = findLaunch({ binaryPath: "", repoPath: "", pythonPath: "", binDir: empty });
   assert.equal(f.cmd, undefined);
   assert.ok(/miraihub|binaryPath|repoPath/i.test(f.error));
+});
+
+test("findLaunch: 仓库 bin/miraihub.exe（同步产物）会被选中", () => {
+  const dir = mkdtempSync(join(tmpdir(), "miraihub-bin-"));
+  const name = process.platform === "win32" ? "miraihub.exe" : "miraihub";
+  const target = join(dir, name);
+  writeFileSync(target, "MZ\x90\x00fake");
+  const f = findLaunch({ binaryPath: "", repoPath: "", pythonPath: "", binDir: dir });
+  assert.equal(f.cmd, target);
+  assert.equal(f.label, name);
 });
 
 test("ensure: spawn 假网关 → /api/app/ready 就绪 → stop 收进程", async () => {
