@@ -1,6 +1,6 @@
 {
   "name": "magpie-miraihub-bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "main": "./index.mjs",
   "description": "把本机 MiraiHub 网关桥接为 Magpie 供应商（托管启动 + 模型 / 积分）",
@@ -26,7 +26,20 @@
       "port": 8790,
       "baseURL": "http://127.0.0.1:8790",
       "apiKey": "",
-      "creditRefreshSec": 300
+      "creditRefreshSec": 300,
+      "adminUrl": ""
+    },
+    "page": {
+      "title": "MiraiHub",
+      "titles": {
+        "zh": "MiraiHub 管理后台"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 8790,
+        "option": "port"
+      }
     }
   }
 }
