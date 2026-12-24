@@ -1,0 +1,12 @@
+{
+  "windows-amd64": {
+    "version": "1.7.0",
+    "tag": "v1.7.0",
+    "sha256": "e4efd97c292eb89fcff10ef3062e20dec786285f400606c10c26780ea1edf817",
+    "file": "miraihub.exe",
+    "asset": "miraihub-1.7.0-windows-x64.exe",
+    "assetSha256": "e4efd97c292eb89fcff10ef3062e20dec786285f400606c10c26780ea1edf817",
+    "syncedAt": "2026-12-24T02:39:47.856Z",
+    "source": "https://github.com/xiaofan6ya/MiraiHub/releases/tag/v1.7.0"
+  }
+}
