@@ -178,6 +178,9 @@ export default async function miraiHubBridge(input, options = {}) {
     autoStart: cfg.autoStart,
   });
 
+  // 侧栏页可能在任何钩子之前被点开：插件加载时先异步拉起网关（不 await，失败留给钩子报）。
+  if (cfg.autoStart) runtime.ensure().catch(() => {});
+
   let lastKnown = { base: cfg.baseURL, key: cfg.apiKey };
 
   function endpointFor(auth) {
