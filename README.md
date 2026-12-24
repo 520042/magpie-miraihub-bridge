@@ -16,6 +16,13 @@ magpie plugin add github:520042/magpie-miraihub-bridge
 | 默认地址 | `http://127.0.0.1:8790`（MiraiHub 托管网关） |
 | 鉴权 | `Authorization: Bearer <API Key>` 或 `X-API-Key` |
 
+## 侧栏页（magpie.page）与管理后台入口
+
+- `package.json` 的 `magpie.page` 声明了侧栏页「MiraiHub 管理后台」，`service: {port: 8790, option: "port"}`。
+- 通过 `magpie web` 远程访问时，`page/boot.js` 用 `window.magpie.service` 跳到 `<service>/admin`（走 magpie 公网入口，无需另开端口）；
+  桌面窗口里 `service` 为空，回落 `http://127.0.0.1:<port>/admin`。
+- 插件选项 `adminUrl`（完整公网后台地址，如 `https://hub.example.com/admin`）可选；空则 `keysUrl` 用本机 `/admin`。
+
 ## 接口映射
 
 | 用途 | MiraiHub 端点 | 插件行为 |
