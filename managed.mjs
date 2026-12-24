@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { provisionSource, uiBuilt, venvPythonOf, runCommand, detectDesktopDataDir } from "./provision.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LOCK_PRODUCT = "miraihub-bridge";
@@ -113,6 +114,35 @@ export function findLaunch(options = {}) {
     }
   }
 
+  // 源码模式：<dataDir>/src + <dataDir>/venv（搭建逻辑在 provision.mjs）
+  // 顺序放在 binaryPath 之后、bin/ 之前：用户显式指定路径优先，其次才是插件代管的源码。
+  if (str(options.sourceMode) === "auto") {
+    const dir = str(options.dataDir);
+    if (!dir) return { tried, error: "sourceMode=auto 但没传 dataDir（插件内部问题，请回报）" };
+    const src = path.join(dir, "src");
+    const mainPy = path.join(src, "main.py");
+    const venvPy = venvPythonOf(path.join(dir, "venv"));
+    tried.push(mainPy, venvPy);
+    if (fs.existsSync(mainPy) && fs.existsSync(venvPy)) {
+      const buildUi = str(options.buildUi) || "auto";
+      if (buildUi !== "never" && !uiBuilt(src)) {
+        return { tried, needsProvision: true, error: `源码已就位但后台前端没构建（缺 ${path.join(src, "admin", "ui", "dist", "index.html")}）` };
+      }
+      const host = str(options.host) || "127.0.0.1";
+      const port = String(num(options.port, DEFAULT_PORT) || DEFAULT_PORT);
+      // `--serve` 是必须的：main.py 默认模式会「后台拉起后命令返回」，插件会以为子进程死了
+      return {
+        cmd: venvPy,
+        args: [mainPy, "--serve", "--host", host, "--port", port, ...extra],
+        cwd: src,
+        label: `python main.py --serve（源码模式 :${port}）`,
+        source: true,
+        tried,
+      };
+    }
+    return { tried, needsProvision: true, error: `源码模式还没搭建（${src} / venv 缺失）` };
+  }
+
   // 插件 bin/ 自带（Actions 的 sync-binary 会把上游 exe 提交到这里）
   const binDir = str(options.binDir) || path.join(HERE, "bin");
   const names = process.platform === "win32" ? ["miraihub.exe", "MiraiHub.exe"] : ["miraihub", "MiraiHub"];
@@ -209,24 +239,74 @@ function createRuntime(dataDir, options) {
     } catch { return "ignore"; }
   }
 
+  const logPath = path.join(dataDir, "gateway.log");
+  const appendLog = (s) => {
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.appendFileSync(logPath, String(s));
+    } catch { /* ignore */ }
+  };
+
+  /** 后台跑一次源码搭建（clone/pip/构建），完成自动拉起。同一时刻只跑一份。 */
+  let provisioning = null;
+  function ensureProvisioning() {
+    if (provisioning) return provisioning;
+    appendLog(`\n[provision] 开始源码搭建 ${new Date().toISOString()}\n`);
+    provisioning = provisionSource({
+      dataDir,
+      repoUrl: str(options.sourceRepo) || undefined,
+      sourceRef: str(options.sourceRef) || "main",
+      pipIndex: str(options.pipIndex),
+      buildUi: str(options.buildUi) || "auto",
+      pythonPath: str(options.pythonPath),
+      port: num(options.port, DEFAULT_PORT) || DEFAULT_PORT,
+      host: str(options.host) || "127.0.0.1",
+      log: appendLog,
+    })
+      .then(async (r) => {
+        appendLog(`[provision] 完成 ${r.srcDir}（HEAD ${String(r.head || "").slice(0, 8)}）\n`);
+        try {
+          await launch(); // 搭好立刻起，不用等下一次钩子
+        } catch (e) {
+          appendLog(`[provision] 拉起失败：${e?.message ?? e}\n`);
+        }
+      })
+      .catch((e) => appendLog(`[provision] 失败：${e?.message ?? e}\n`))
+      .finally(() => { provisioning = null; });
+    return provisioning;
+  }
+
   async function launch() {
-    const found = findLaunch(options);
+    const found = findLaunch({ ...options, dataDir });
+    if (found.needsProvision) {
+      ensureProvisioning();
+      throw Object.assign(
+        new Error(`MiraiHub 源码模式正在首次搭建（git clone + pip + 前端构建，约 5–15 分钟），完成后自动启动。\n进度：${logPath}`),
+        { code: "provisioning" },
+      );
+    }
     if (!found.cmd) {
       throw Object.assign(new Error(found.error + `\n找过的地方：\n  ${(found.tried || []).join("\n  ")}`), { code: "no_binary" });
     }
     const existing = await probe(base(), 1200);
     if (existing.online) {
-      state = { base: base(), pid: 0, attached: true, label: found.label };
+      state = { base: base(), pid: 0, attached: true, label: found.label, source: !!found.source };
       return state;
     }
 
     const log = openLog();
+    const env = { ...process.env };
+    if (found.source) {
+      // 源码模式默认把数据放在 repo/data；如果本机已有桌面版数据目录，直接指过去，账号不用迁移
+      const hint = detectDesktopDataDir();
+      if (hint) env.WORKBUDDY_DESKTOP_DATA = hint;
+    }
     child = spawn(found.cmd, found.args, {
       cwd: found.cwd || dataDir,
       stdio: ["ignore", log, log],
       windowsHide: true,
       detached: process.platform !== "win32",
-      env: { ...process.env },
+      env,
     });
     const pid = child.pid;
     writeLock(dataDir, { pid, base: base(), label: found.label });
@@ -238,7 +318,7 @@ function createRuntime(dataDir, options) {
       await new Promise((r) => setTimeout(r, 250));
       const p = await probe(base(), 700);
       if (p.online) {
-        state = { base: base(), pid, attached: false, label: found.label };
+        state = { base: base(), pid, attached: false, label: found.label, source: !!found.source };
         return state;
       }
       if (child === null) break; // 进程已退出
@@ -259,6 +339,24 @@ function createRuntime(dataDir, options) {
         if (p.online) return state;
         state = null;
       }
+      // 源码模式：没搭建就先在后台搭，钩子立刻返回可读提示而不是等 15 分钟超时
+      if (str(options.sourceMode) === "auto") {
+        const src = path.join(dataDir, "src");
+        const buildUi = str(options.buildUi) || "auto";
+        const ready =
+          fs.existsSync(path.join(src, "main.py")) &&
+          fs.existsSync(venvPythonOf(path.join(dataDir, "venv"))) &&
+          (buildUi === "never" || uiBuilt(src));
+        if (!ready) {
+          const p = await probe(base(), 800);
+          if (p.online) return (state = { base: base(), pid: 0, attached: true, label: "existing" });
+          ensureProvisioning();
+          throw Object.assign(
+            new Error(`MiraiHub 源码模式正在首次搭建（git clone + pip + 前端构建，约 5–15 分钟），完成后自动启动。\n进度：${logPath}`),
+            { code: "provisioning" },
+          );
+        }
+      }
       const lock = readLock(dataDir);
       if (lock?.pid && pidAlive(lock.pid)) {
         const p = await probe(base(), 1200);
@@ -271,6 +369,21 @@ function createRuntime(dataDir, options) {
     },
     async stop() {
       if (!state || state.attached || !state.pid) return false;
+      if (state.source) {
+        // main.py 是监督进程：先请求它正常排空退出（在途请求不被砍），超时才 taskkill 整棵树
+        try {
+          await runCommand(
+            venvPythonOf(path.join(dataDir, "venv")),
+            [path.join(dataDir, "src", "main.py"), "--stop"],
+            { cwd: path.join(dataDir, "src"), timeoutMs: 30_000 },
+          );
+        } catch { /* ignore */ }
+        for (let i = 0; i < 12; i++) {
+          const p = await probe(state.base, 600);
+          if (!p.online) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
       killTree(state.pid);
       clearLock(dataDir, state.pid);
       state = null;

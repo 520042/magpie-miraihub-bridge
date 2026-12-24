@@ -1,11 +1,12 @@
 // 托管启动测试：真的 spawn 一个假 MiraiHub（Node 脚本），验证 找→起→探活→关闭。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getManagedRuntime, findLaunch, probe } from "../managed.mjs";
+import { venvPythonOf } from "../provision.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -64,4 +65,35 @@ test("ensure: spawn 假网关 → /api/app/ready 就绪 → stop 收进程", asy
     await new Promise((r) => setTimeout(r, 100));
   }
   assert.equal((await probe(st.base, 300)).online, false);
+});
+
+test("findLaunch: sourceMode=auto 用 venv python 跑 main.py --serve", () => {
+  const dir = mkdtempSync(join(tmpdir(), "miraihub-src-"));
+  mkdirSync(join(dir, "src", "admin", "ui", "dist"), { recursive: true });
+  writeFileSync(join(dir, "src", "main.py"), "");
+  writeFileSync(join(dir, "src", "admin", "ui", "dist", "index.html"), "<html></html>");
+  const venvPy = venvPythonOf(join(dir, "venv"));
+  mkdirSync(dirname(venvPy), { recursive: true });
+  writeFileSync(venvPy, "");
+
+  const f = findLaunch({ sourceMode: "auto", dataDir: dir, port: 8899 });
+  assert.equal(f.cmd, venvPy);
+  assert.equal(f.source, true);
+  assert.deepEqual(f.args.slice(0, 2), [join(dir, "src", "main.py"), "--serve"]);
+  assert.ok(f.args.includes("--port") && f.args.includes("8899"));
+});
+
+test("findLaunch: sourceMode=auto 但没搭建 → needsProvision（不是 no_binary 死路）", () => {
+  const dir = mkdtempSync(join(tmpdir(), "miraihub-src-empty-"));
+  const f = findLaunch({ sourceMode: "auto", dataDir: dir });
+  assert.equal(f.needsProvision, true);
+  assert.equal(f.cmd, undefined);
+  assert.ok(/还没搭建|前端没构建/.test(f.error));
+});
+
+test("findLaunch: sourceMode=off 时完全不看源码目录（老路不变）", () => {
+  const dir = mkdtempSync(join(tmpdir(), "miraihub-off-"));
+  const f = findLaunch({ sourceMode: "off", dataDir: dir, binDir: join(dir, "nobin") });
+  assert.ok(!f.source);
+  assert.equal(f.cmd, undefined);
 });

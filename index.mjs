@@ -46,6 +46,13 @@ function opts(options) {
     args: str(o.args),
     autoStart: o.autoStart !== false,
     port: num(o.port, 0) || 8790,
+    // 源码模式：off=按老路（bin/、binaryPath、repoPath）；auto=插件自己 clone/pip/构建/启动
+    sourceMode: str(o.sourceMode) || "off",
+    sourceRef: str(o.sourceRef) || "main",
+    sourceRepo: str(o.sourceRepo),
+    pipIndex: str(o.pipIndex),
+    buildUi: str(o.buildUi) || "auto",
+    host: str(o.host) || "127.0.0.1",
     // 管理后台公网地址（完整 URL，如 https://hub.example.com/admin）；空 = 用网关本机地址。
     adminUrl: str(o.adminUrl).replace(/\/+$/, ""),
   };
@@ -176,6 +183,12 @@ export default async function miraiHubBridge(input, options = {}) {
     port: cfg.port,
     baseURL: cfg.baseURL,
     autoStart: cfg.autoStart,
+    sourceMode: cfg.sourceMode,
+    sourceRef: cfg.sourceRef,
+    sourceRepo: cfg.sourceRepo,
+    pipIndex: cfg.pipIndex,
+    buildUi: cfg.buildUi,
+    host: cfg.host,
   });
 
   // 侧栏页可能在任何钩子之前被点开：插件加载时先异步拉起网关（不 await，失败留给钩子报）。

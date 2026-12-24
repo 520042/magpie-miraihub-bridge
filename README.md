@@ -84,6 +84,33 @@ MiraiHub 的数据目录在 Windows 是 `%LOCALAPPDATA%\WorkBuddy2API`（见上�
 node tools/sync-binary.mjs --check --platform windows-amd64   # 有新版 → exit 20
 ```
 
+## 源码模式（插件代搭，Linux 首选之一）
+
+上游只发 Windows exe / Android apk，没有 Linux 桌面二进制。想在 Linux（或想改代码）上跑，
+把插件选项 `sourceMode` 设为 `"auto"`，插件会自己完成：
+
+| 步 | 做什么 | 什么时候重做 |
+|---|---|---|
+| 1 | `git clone --depth 1 --branch <sourceRef>` 到 `<magpie 配置>/miraihub-bridge/src` | 首次；之后每次 `fetch + reset --hard FETCH_HEAD` 跟上游 |
+| 2 | `<…>/venv` 建虚拟环境（用 `pythonPath` 或 PATH 里的 python3/python） | 首次 |
+| 3 | `venv/pip install -r requirements.txt` | `requirements.txt` 的 sha256 变了才重装 |
+| 4 | `npm install` + `npm run build`（`admin/ui` → `admin/ui/dist`） | `admin/ui/dist/index.html` 缺失，或上游改动了 `admin/ui/` 才构建 |
+| 5 | 生成 `src/.env`：随机 `ADMIN_PASSWORD`（只在首次生成并打一行日志）、48 hex 的 `ADMIN_JWT_SECRET`、`ADMIN_HOST/ADMIN_PORT` 跟随选项 | 缺失时补；已有口令不会被改 |
+
+启动命令是 `venv/python main.py --serve --host 127.0.0.1 --port <port>`——**`--serve` 必须带**：
+`main.py` 不带参数时是「后台拉起 worker 后命令返回」，插件会以为子进程死了。停止时先
+`main.py --stop` 让它排空在途请求，超时才按进程树 kill。
+
+首次搭建 5–15 分钟（clone + pip + npm）。这期间钩子返回的是「正在搭建，进度见 gateway.log」，
+不会把 Magpie 的请求吊死；搭好会自动拉起，不用手动重载。
+
+数据目录：检测到桌面版数据目录（Windows `%LOCALAPPDATA%\WorkBuddy2API`、macOS
+`~/Library/Application Support/MiraiHub`、Linux `~/.local/share/miraihub`）就通过
+`WORKBUDDY_DESKTOP_DATA` 指过去，**账号不用迁移**；都没有则用 `<src>/data`。
+
+前置依赖：`git`、Python 3、Node 20.19+（`buildUi:"never"` 时可不装 Node，但要自己构建前端）。
+国内网络可把 `pipIndex` 设成 `https://mirrors.aliyun.com/pypi/simple/`。
+
 ## 插件选项
 
 | 键 | 默认 | 说明 |
@@ -96,6 +123,11 @@ node tools/sync-binary.mjs --check --platform windows-amd64   # 有新版 → ex
 | `port` | `8790` | 只用于拼接默认 base（不注入上游配置） |
 | `baseURL` | `http://127.0.0.1:8790` | 默认网关地址 |
 | `apiKey` | `""` | 兜底 Key（通常由登录写入） |
+| `sourceMode` | `"off"` | `"auto"` = 插件自己 clone/pip/构建/启动（见上一节）；`"off"` = 走 `bin/`/`binaryPath`/`repoPath` |
+| `sourceRef` | `"main"` | 源码模式跟踪的分支/标签 |
+| `sourceRepo` | `""` | 换源（默认 `https://github.com/xiaofan6ya/MiraiHub.git`） |
+| `pipIndex` | `""` | pip 源，国内可填 `https://mirrors.aliyun.com/pypi/simple/` |
+| `buildUi` | `"auto"` | `auto` = 缺 `admin/ui/dist/index.html` 或上游改了 `admin/ui/` 才构建；`never` = 完全不构建（自己 `npm run build`，否则 `/admin` 404） |
 
 ## 数据目录
 
@@ -120,5 +152,8 @@ node --test tools/*.test.mjs
 - 每次同步给 git 历史增加约 50MB（exe 直接入库，不用 LFS——LFS 指针文件会让 `bun add github:...` 拿不到真二进制）。
 - 因为仓库里带着这 50MB，**首次安装/重装插件会比较慢**（本机实测 `bun add github:...#main` 702 秒）；Magpie 的自动更新同样受此影响。
 - 插件更新到含新二进制的 commit 后才生效；Magpie 的自动更新有检查周期，急用就手动 `bun remove/add` + `plugin off/on`。
+- 源码模式是**重操作**：首次 clone + pip + npm 构建约 5–15 分钟，依赖 git / Python 3 / Node 20.19+；国内网络建议配 `pipIndex` 与 npm 镜像，否则容易卡在依赖下载。
+- 源码模式每次 `ensure` 会 `fetch + reset --hard` 跟随 `sourceRef`：想钉住版本就把 `sourceRef` 改成 tag；不想被自动更新就别开 `sourceMode`。
+- 源码模式的数据默认在 `<src>/data`，只有检测到桌面版数据目录时才会复用（`WORKBUDDY_DESKTOP_DATA`）；从 exe 切源码模式前先确认账号在哪个目录。
 
 MIT License.
