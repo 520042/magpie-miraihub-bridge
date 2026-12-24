@@ -118,6 +118,7 @@ node --test tools/*.test.mjs
 - 若 MiraiHub 改了 `/v1/balance` 或 `/v1/models` 的字段，需要同步改 `index.mjs` 的映射函数。
 - 上游只发 Windows 桌面包（`windows-x64.exe`）与 Android apk，没有 Linux/macOS 桌面二进制 → `bin/` 只同步 `windows-amd64`；其它平台请自备 `binaryPath` 或用 `repoPath` + python。
 - 每次同步给 git 历史增加约 50MB（exe 直接入库，不用 LFS——LFS 指针文件会让 `bun add github:...` 拿不到真二进制）。
+- 因为仓库里带着这 50MB，**首次安装/重装插件会比较慢**（本机实测 `bun add github:...#main` 702 秒）；Magpie 的自动更新同样受此影响。
 - 插件更新到含新二进制的 commit 后才生效；Magpie 的自动更新有检查周期，急用就手动 `bun remove/add` + `plugin off/on`。
 
 MIT License.
