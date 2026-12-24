@@ -1,0 +1,126 @@
+name: 二进制同步
+
+# 用户要求（2026-12-24）：「github 上直接先运行更新，更新后自动提交，
+# 然后我这边插件就可以直接更新了」。
+#
+# 这个 workflow 就是那句话的自动执行：每 6 小时看一次 MiraiHub 的 release，
+# 有新版就下载、按 sha256 校验、提交进 `bin/miraihub.exe`，
+# Magpie 的插件自动更新拉到新 commit 后，本机下次拉起网关就是新版。
+#
+# 与 wbbridge 的 `sync-binary.yml` 同一套路，差别只有两点：
+#   · 上游是 xiaofan6ya/MiraiHub，资产是裸 exe（不是 zip），所以不解压
+#   · 上游只发 Windows 桌面包，因此只同步 windows-amd64 一个平台
+
+on:
+  schedule:
+    # 每 6 小时的第 41 分（UTC）。避开整点高峰，也保证上游发版当天就能同步。
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "无视版本，强制重新下载"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "tools/sync-binary.mjs"
+      - ".github/workflows/sync-binary.yml"
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-binary
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 检查并同步
+        id: sync
+        env:
+          # 匿名 API 只有 60 次/小时；用 GITHUB_TOKEN 提到 5000，重跑几次也不会撞墙
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          FORCE=""
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then FORCE="--force"; fi
+
+          if node tools/sync-binary.mjs --sync --platform windows-amd64 $FORCE; then
+            if [ -n "$(git status --porcelain bin/)" ]; then
+              echo "changed=yes" >> "$GITHUB_OUTPUT"
+            else
+              echo "changed=no" >> "$GITHUB_OUTPUT"
+            fi
+            echo "failed=" >> "$GITHUB_OUTPUT"
+          else
+            # 上游没发 Windows 包 / 校验值缺失 / 链路抖动 —— 保持原样，不提交半成品
+            echo "changed=no" >> "$GITHUB_OUTPUT"
+            echo "failed=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 有变化则提交
+        if: steps.sync.outputs.changed == 'yes'
+        run: |
+          set -e
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bin/miraihub.exe bin/manifest.json
+          if git diff --cached --quiet; then
+            echo "无实际变化"
+            exit 0
+          fi
+          VER=$(node -e "const m=require('./bin/manifest.json');console.log((m['windows-amd64']||{}).version||'?')")
+          git commit -m "chore(bin): 同步 MiraiHub 二进制 ${VER}"
+          git push
+          echo "已提交 ${VER}"
+
+      - name: 失败则开 Issue
+        if: steps.sync.outputs.failed == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="MiraiHub 二进制同步失败（$(date -u +%Y-%m-%d)）"
+          if gh issue list --search "$TITLE in:title" --json title --jq '.[].title' | grep -qF "$TITLE"; then
+            echo "今天已开过，跳过"
+            exit 0
+          fi
+          {
+            echo "本次 \`二进制同步\` workflow 跑失败，插件里的 MiraiHub 仍是旧版。"
+            echo ""
+            echo "常见原因："
+            echo "- 上游这次 release 没发 Windows 桌面包（去 release 页面确认资产清单）"
+            echo "- 上游没给 sha256（\`asset.digest\` 与 \`.sha256\` 旁路文件都缺 → 脚本按设计拒绝）"
+            echo "- GitHub API 限流或下载链路抖动（重跑一次通常就好）"
+            echo ""
+            echo "手动重跑：Actions → 二进制同步 → Run workflow"
+            echo ""
+            echo "<sub>由 \`.github/workflows/sync-binary.yml\` 自动生成</sub>"
+          } > /tmp/issue.md
+          gh issue create --title "$TITLE" --body-file /tmp/issue.md --label "bin-sync" \
+            || gh issue create --title "$TITLE" --body-file /tmp/issue.md
+
+      - name: 汇总
+        run: |
+          echo "### MiraiHub 二进制同步结果" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| 项 | 值 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| 有变更 | \`${{ steps.sync.outputs.changed }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| 失败 | \`${{ steps.sync.outputs.failed || '无' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat bin/manifest.json >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "（还没有 manifest）" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

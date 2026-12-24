@@ -3,3 +3,8 @@ node_modules/
 .tmp/
 gateway.log
 service.lock
+bin/*.part
+bin/*.new
+bin/*.tmp
+bin/.download.*
+bin/.ghjson.*
