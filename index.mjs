@@ -46,6 +46,8 @@ function opts(options) {
     args: str(o.args),
     autoStart: o.autoStart !== false,
     port: num(o.port, 0) || 8790,
+    // 管理后台公网地址（完整 URL，如 https://hub.example.com/admin）；空 = 用网关本机地址。
+    adminUrl: str(o.adminUrl).replace(/\/+$/, ""),
   };
 }
 
@@ -159,6 +161,12 @@ export function windowsFromBalance(json) {
 
 export default async function miraiHubBridge(input, options = {}) {
   const cfg = opts(options);
+
+  /** 管理后台地址：插件选项 adminUrl（公网反代 URL）优先，否则网关本机 /admin。 */
+  const adminUrlOf = () => {
+    if (cfg.adminUrl) return /\/$/.test(cfg.adminUrl) ? cfg.adminUrl : `${cfg.adminUrl}/`;
+    return `${cfg.baseURL}/admin`;
+  };
   const runtime = getManagedRuntime(input, {
     dataDir: cfg.dataDir,
     binaryPath: cfg.binaryPath,
@@ -233,14 +241,14 @@ export default async function miraiHubBridge(input, options = {}) {
         models: {},
       };
       if (!str(c.provider[PROVIDER].api)) c.provider[PROVIDER].api = `${cfg.baseURL}/v1`;
-      c.provider[PROVIDER].keysUrl = `${cfg.baseURL}/admin`;
+      c.provider[PROVIDER].keysUrl = adminUrlOf();
     },
 
     auth: {
       provider: PROVIDER,
       maxConcurrency: 3,
       icon: ICON,
-      keysUrl: `${cfg.baseURL}/admin`,
+      keysUrl: adminUrlOf(),
       methods: [
         {
           type: "api",
