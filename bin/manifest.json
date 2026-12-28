@@ -1,12 +1,12 @@
 {
   "windows-amd64": {
-    "version": "1.9.0",
-    "tag": "v1.9.0",
-    "sha256": "898810cf5cb0341e3bdb4ca6cfa4f9dd62ec1f0b5b74b31f539cabeea3290047",
+    "version": "2.0.0",
+    "tag": "v2.0.0",
+    "sha256": "2c297596722d17d8ccf2de6c7b4bf6952eae3249bd4a6f877d02db89432ad9f5",
     "file": "miraihub.exe",
-    "asset": "miraihub-1.9.0-windows-x64.exe",
-    "assetSha256": "898810cf5cb0341e3bdb4ca6cfa4f9dd62ec1f0b5b74b31f539cabeea3290047",
-    "syncedAt": "2026-12-25T19:00:42.888Z",
-    "source": "https://github.com/xiaofan6ya/MiraiHub/releases/tag/v1.9.0"
+    "asset": "miraihub-2.0.0-windows-x64.exe",
+    "assetSha256": "2c297596722d17d8ccf2de6c7b4bf6952eae3249bd4a6f877d02db89432ad9f5",
+    "syncedAt": "2026-12-28T22:59:22.158Z",
+    "source": "https://github.com/xiaofan6ya/MiraiHub/releases/tag/v2.0.0"
   }
 }
